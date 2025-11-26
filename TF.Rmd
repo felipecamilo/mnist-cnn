@@ -1,0 +1,901 @@
+---
+title: "Comparação entre modelos supervisionados para classificação de dígitos com a base de dados MNIST"
+header-includes:
+   - \usepackage[brazil]{babel}
+bibliography: referencia.bib
+output:
+  bookdown::html_document2:
+    number_sections: true
+    toc: FALSE
+editor_options: 
+  chunk_output_type: console
+---
+
+```{css, echo=FALSE}
+/* Centraliza figuras */
+.figure {
+  display: flex;
+  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+}
+
+/* justifica texto */
+p {
+  text-align: justify
+}
+
+/* centraliza caption de figuras */
+.figure .caption {
+  text-align: center;
+}
+
+/* centraliza caption de tabelas */
+.table .caption, table caption {
+  text-align: center;
+}
+```
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+options(scipen=9999)
+```
+
+```{r, include=F}
+# inclua os pacotes que for usar aqui, altere como preferir
+
+# parte DELICADA para rodar o keras, execute as próximas linhas em um
+# terminal
+#install.packages('keras3')
+#install.packages('reticulate')
+#reticulate::install_miniconda()
+#reticulate::conda_create(
+#  envname = 'r-keras',
+#  packages = 'python=3.10'
+#)
+#reticulate::use_condaenv('r-keras', required = TRUE)
+#keras3::install_keras(method = 'conda')
+
+# carregando pacotes
+library(keras3)
+library(tidymodels)
+library(kableExtra)
+library(tidyverse)
+library(patchwork)
+library(remotes)
+library(knitr)
+
+# baixando modelos ajustados
+if (!dir.exists('models')) {
+  download.file(
+    'https://github.com/jsicas/models/archive/refs/heads/main.zip',
+    'repo.zip')
+  unzip('repo.zip')
+  file.rename('models-main', 'models')
+  file.remove('repo.zip')
+}
+```
+
+
+# Introdução {#sec-intro}
+
+<!-- sua introdução aqui -->
+
+<!-- O seu texto deve apresentar o assunto, motivar e explicar ao leitor o objetivo.-->
+
+<!-- O objetivo, a(s) pergunta(s) específica(s) que você quer responder devem estar claras na introdução, e, lá na conclusão, você deve retomar o argumento e mostrar como resolveu o problema. -->
+
+<!-- Finalize com um parágrafo explicando o que está por vir nas próximas seções do relatório (muito brevemente), desta forma, muitas vezes a introdução é a última parte que escrevemos, pois deve motivar e dar um resumo rápido do que está por vir -->
+
+<!-- Utilize cross-reference para mencionar as seções no texto, por exemplo: -->
+
+<!--  Na Seção @ref(sec-banco), ... -->
+
+As origens da classificação de imagens, tanto no sentido conceitual quanto experimental, surgiram em 1959, com os estudos de @cats. Esses cientistas buscavam entender como era a atividade elétrica dos neurônios de gatos enquanto esses animais eram expostos a diferentes estímulos como pontos de luz ou linhas e bordas projetadas sobre uma tela. Esses experimentos representam marcos fundamentais na neurociência visual e inauguraram o estudo biológico do reconhecimento de padrões visuais, base conceitual das redes neurais convolucionais (CNNs) desenvolvidas décadas depois.
+
+A classificação de imagens desempenha um papel fundamental na identificação e categorização de elementos visuais, permitindo que sistemas computacionais reconheçam e interpretem automaticamente o conteúdo presente nas imagens. Essa capacidade é amplamente utilizada em áreas como Medicina (por exemplo, na classificação de tipos de tumores em exames de imagem), Agricultura (para o monitoramento de plantações e detecção de pragas) e Segurança (como reconhecimento facial e detecção de objetos em vídeos ou fotos). Um outro cenário possível é o uso de classificação automática na área de Educação e Avaliação, como iremos apresentar neste trabalho.
+
+Nosso trabalho tem como motivação um caso real: o uso de imagens digitalizadas dos cartões-resposta dos alunos candidatos para automatizar a correção das provas da Olimpíada Brasileira de Matemática das Escolas Públicas (OBMEP). As imagens dos cartões trazem muitos desafios devido às variações de iluminação e contraste, diferenças de escrita e marcação no cartão-resposta, e até mesmo ruídos e imperfeições na digitalização dos mesmos. Esses fatores tornam o problema uma aplicação interessante e realista para técnicas de classificação de imagens.
+
+Propusemos a comparação de diferentes técnicas de aprendizado de máquina para classificação de imagens aplicados ao reconhecimento de padrões, utilizando o conjunto de dados MNIST (Modified National Institute of Standards and Technology) como estudo de caso, visando futuramente sua aplicação na correção automática dos cartões-resposta da OBMEP. As técnicas de aprendizado de máquina incluem métodos clássicos (como Análise de Componentes Principais (PCA) e Regressão Logística Politômica) e abordagens modernas de aprendizado supervisionado (Florestas Aleatórias (Random Forests), Redes Neurais Convolucionais (CNN) e Perceptron Multicamadas (MLP)). O desempenho de cada modelo foi avaliado com métricas quantitativas como acurácia e matriz de confusão.
+
+O conjunto de dados MNIST é amplamente reconhecido como um benchmark padrão em tarefas de classificação de imagens. Sua simplicidade, disponibilidade e ampla documentação o tornam ideal para testar, validar e comparar diferentes algoritmos de aprendizado de máquina. Ele compreende uma coleção de digitos (0 a 9) escritos a mão. Dessa forma, o problema de reconhecimento de dígitos manuscritos traz um conceito similar ao de reconhecimento de marcações em cartões-resposta, uma vez que ambos envolvem a análise de padrões visuais e a distinção entre classes bem definidas (números ou respostas marcadas). Logo, o uso do MNIST como etapa inicial pode fornecer uma base sólida para compreender o comportamento dos modelos e selecionar as abordagens mais promissoras antes de aplicá-las a dados reais da OBMEP propriamente, que apresentam maior complexidade visual.
+
+Na Seção \@ref(sec-banco), está disposta uma descrição do conjunto de dados. Nela também há informações sobre as etapas de manipulação e processamento dos dados. Em seguida, disponibilizamos uma seção com a análise descritiva dos dados (\@ref(sec-descritiva)) e uma outra com as modelagens propostas (\@ref(sec-modelagem)). Ao final, apresentamos os resultados do melhor modelo, ou seja, o modelo de escolha (\@ref(sec-final)) e uma seção com as conclusões do trabalho (\@ref(sec-conclusao)).
+
+
+# Banco de dados {#sec-banco}
+
+```{r, include=F}
+# 1 - código para carregar seu banco de dados 
+# caso sua base de dados seja grande e exceda os limites do moodle, inclua aqui um código que baixe os dados a partir de um link/google drive, certifique-se que qualquer pessoa tenha acesso/permissao para baixar dados
+mnist <- dataset_mnist()
+```
+
+```{r}
+# 2 - banco de dados já vem separado em treino e teste!
+y_train_all <- mnist$train$y
+y_test <- mnist$test$y
+
+# 3- Reformatação das imagens de treino e teste
+# Normalização:
+x_train_all <- mnist$train$x/255
+x_test <- mnist$test$x/255 
+
+# Flattening:
+x_train_all_flatten <- array_reshape(x_train_all, c(nrow(x_train_all), 784)) 
+x_test_flatten <- array_reshape(x_test, c(nrow(x_test), 784)) 
+
+# Codificação one-hot no y:
+y_train_all_one_hot <- to_categorical(y_train_all, 10)
+y_test_one_hot <- to_categorical(y_test, 10) 
+
+
+# 3- Juntando tudo:
+train_all_dataframe <- as_tibble( data.frame(x_train_all_flatten, label = as.factor(y_train_all)) )
+test_dataframe <- as_tibble( data.frame(x_test_flatten, label = as.factor(y_test)) )
+```
+
+<!-- sua descriçao do banco de dados/variáveis aqui. Coloque a fonte/referência do banco de dados, coloque em anexo/link para codebook, caso tenha muitas variáveis, para nao deixar essa seçao muito extensa -->
+
+O conjunto de dados MNIST é composto por 70000 imagens de dígitos manuscritos (0 a 9), das quais 60000 são destinadas ao treinamento e validação, e 10000 ao teste. Cada imagem corresponde a uma categoria ou classe (0 a 9), representando o dígito na imagem, e tem dimensões de 28 × 28 pixels. Cada imagem se encontra em tons de cinza (valores que variam de 0 a 255), representando o nível de intensidade de cada pixel. Cada lista (ou banco de dados de treinamento e teste) possui, portanto, um vetor "x" (tons de cinza) e um vetor "y" de rótulos (ou seja, qual número aquela imagem representa). As imagens desse dataset já estão pré-processadas, o que significa que os dígitos foram centralizados e padronizados em relação ao tamanho, reduzindo a necessidade de etapas complexas de limpeza. Mesmo assim, algumas transformações adicionais foram aplicadas:
+
+-   Normalização dos pixels nas imagens: cada imagem no MNIST tem pixels com valores entre 0 e 255 (tons de cinza). Então, foi feita a divisão dos valores dos pixels por 255. Isso significa que, com esta divisão, estamos normalizando (padronizando) esses valores de tons de cinza para o intervalo [0, 1]. Isso ajuda o modelo a treinar melhor, pois redes neurais costumam convergir mais rápido quando os dados estão em uma faixa pequena e consistente.
+
+-   Flattening: cada imagem original no MNIST tem formato 28x28 pixels, ou seja, uma matriz 2D. As redes neurais e modelos convencionais esperam vetores 1D como entrada. Logo, "achatamos" cada imagem 28×28 = 784 pixels em uma linha. Se antes tínhamos (28, 28), depois do flattening ficamos com (1, 784) para uma única imagem. O resultado final é uma matriz onde cada linha é uma imagem (vetor de 784 números) e cada coluna representa um pixel.
+
+-   Codificação One-Hot: as variáveis y de ambas as listas contêm os rótulos numéricos dos dígitos (0–9).O problema é que as redes neurais não entendem que “5” e “9” são categorias diferentes, elas tratam números como valores ordenados. Por isso, usamos One-Hot Encoding, que é um recurso que transforma o número em um vetor binário. Um exeplo pode ser visto na figura \@ref(tab:onehot).
+
+```{r onehot}
+data.frame(`Dígito`=c(0,1,5,9),
+           `One-Hot Encoding`=c('[1, 0, 0, 0, 0, 0, 0, 0, 0, 0]',
+                                '[0, 1, 0, 0, 0, 0, 0, 0, 0, 0]',
+                                '[0, 0, 0, 0, 0, 1, 0, 0, 0, 0]',
+                                '[0, 0, 0, 0, 0, 0, 0, 0, 0, 1]')) |>
+  kable(caption = 'Representação one-hot de alguns dígitos.', align='c')
+```
+
+Logo, cada classe (cada dígito) tem sua própria posição marcada com 1. Modelos feitos com keras precisam desse formato, no entanto, tidymodels só aceita tibbles como dados.
+
+Por isso, também juntamos x e y em uma tibble, para criar os bancos de dados gerais. Uma amostra do banco de dados gerado, tem então a cara da figura \@ref(tab:mnist-tabular).
+
+```{r mnist-tabular}
+data.frame(
+  pixel_1   = c(0.0, 0.0, 0.0),
+  pixel_2   = c(0.0, 0.0, 0.0),
+  "..."      = c("...", "...", "..."),
+  pixel_784 = c(0.75, 0.10, 0.90),
+  label     = c(5, 0, 4)
+) |> kable(caption = 'Amostra do dataset MNIST no formato tabular.',
+           align='c')
+```
+
+
+## Divisão dos dados
+
+```{r}
+# coloque seu código de divisao dos dados aqui, use set.seed qdo necessario
+# essa parte deve ter o código de separaçao em treino/teste 
+
+
+# 4 - Separando o conjunto de treinamento em treino e validação:
+set.seed(123)
+
+val_split <- validation_split(train_all_dataframe, prop = 0.8, strata = label)
+
+train_idx <- val_split$splits[[1]]$in_id #
+val_idx   <- seq(1,nrow(train_all_dataframe))[-train_idx]
+
+train_df <- train_all_dataframe[train_idx, ]  
+val_df   <- train_all_dataframe[val_idx, ]     
+```
+
+<!-- Dados divididos em X% treinamento, Y% teste. Cite quantas obs ficaram em cada conjunto de dados, use r inline. -->
+
+<!-- Caso utilize validaçao cruzada, mencione qual tipo -->
+
+<!-- Explique/justifique/motive o propósito dessa divisão treino/teste, validaçao cruzada. -->
+
+<!-- Mantenha exatamente a mesma divisao de dados para todos os modelos que irá avaliar -->
+
+Em machine learning, queremos treinar um modelo que funcione não só nos dados aprensentados a ele durante o treinamento, mas também em novos dados nunca vistos antes. Para que isto ocorra corretamente, precisamos conduzir essa divisão do conjunto de dados em partes que tenham funções diferentes no processo de aprendizado. O conjunto de treinamento é usado diretamente para ajustar os pesos e parâmetros do modelo, ou seja, é com esses dados que o modelo "aprenderá". O conjunto de dados de validação é utilizado para avaliar o desempenho do modelo em dados que ele nunca viu, dessa forma possibilitando o ajuste de hiperparâmetros e a comparação de desempenho entre modelos e estratégias. Essa etapa também pode ser útil para identificar overfitting ou underfitting. Por fim, temos os dados de teste, com os quais medimos o desempenho final do modelo depois que ele já está completamente definido e treinado. Ele é usado apenas uma vez ao final do processo.
+
+Nosso banco de dados originalmente já veio separado em dados de treinamento (60000 imagens) e dados de teste (10000 imagens). O que fizemos foi a separação do banco de dados de treinamento em duas partes: treinamento (propriamente dito, para o modelo aprender) e validação (para avaliar o modelo durante o treinamento). Para essa divisão, utilizamos a proporção 80-20, ou seja, 80% (`r nrow(train_df)`) das observações vão para o treino e 20% (`r nrow(val_df)`) para validação. Fizemos a divisão estratificada pelas labels para manter a proporção de cada dígito (0–9) tanto no treino quanto na validação. Isto significa que se 10% das imagens são “3” no dataset total, também esperamos encontrar nos bancos de dados de treino e de validação 10% de “3”.
+
+<!-- Nós também guardamos os ids de cada imagem sorteada (cada observação) para compor o conjunto de treinamento e os ids das imagens que ficaram de fora, ou seja, usadas na validação. Para facilitar a execução dos modelos no quesito "tempo de execução", também criamos dois subconjuntos mais leves de treinamento e teste, amostrando 405 imagens para cada banco. Também criamos um conjunto de validação provisório, a partir do treinamento provisório. Todos esses subconjuntos foram removidos ao final das modelagens. -->
+
+# Análise exploratória {#sec-descritiva}
+
+<!-- Desconsidere os dados teste e apresente análise exploratória relevante dos dados treinamento para auxiliar nos passos iniciais da busca por um modelo.  -->
+
+<!-- * Apresente uma breve análise exploratória utilizando gráficos com o objetivo de  -->
+
+<!--    estudar a associação de das variáveis preditoras com a variável resposta.  -->
+
+<!-- Qualquer tabela /figura presente no relatório precisa ser introduzida e referenciada no texto. Explique ao leitor o propósito das mesmas. -->
+
+<!--    Considere tipos adequados de gráficos para cada tipo de variável e objetivos. -->
+
+<!--    * Podem fazer vários gráficos, para explorar, mas, no relatório, sejam suscintos, escolhendo apenas os principais. -->
+
+<!--    * Todos os gráficos escolhidos por você para serem incluídos no relatório devem conter legendas explicativas  -->
+
+<!--    (*captions*) claras e informativas, indicando o que está sendo analisado  -->
+
+<!--    e destacando os principais padrões/conclusões observados.  -->
+
+<!--    Caso não tenha nada relevante a ser comentado, não inclua no relatório. -->
+
+<!--    * Apresente sua análise e comente os resultados, reforçando que o objetivo  -->
+
+<!--    principal é estudar a associaçao de cada variável com a variável resposta.  -->
+
+<!--    * Com base na análise exploratória, aplique filtros e/ou reagrupe/filtre níveis de variáveis categóricas com pouquíssimas observações, etc...   -->
+
+<!-- Caso decida utilizar transformação de alguma variável, criar outra variável, padronizar, etc... Aqui é o momento de mencionar/motivar essas decisões. Se for este o caso, acrescente um parágrafo explicando as transformações que serão feitas (preprocessamento)-->
+
+<!-- Alguma variável será descartada logo de início? Justifique, se for o caso-->
+
+<!-- Algumas obs serão descartadas logo de início? Justifique, se for o caso-->
+
+<!-- Apresente as estatísticas e gráficos que ajudam a atingir o objetivo definido na introdução-->
+
+<!-- Gráficos exploratórios/univariados que você fez apenas para "limpar" os dados não precisam, necessariamente, aparecer no texto do relatório, apenas inclua gráficos que auxiliem no objetivo principal. -->
+
+<!-- Deixe claro qual o que será excluído, o que será criado/transformado. Pode ser que algumas transformaçoes façam sentido apenas para alguns modelos, pode mencionar isso-->
+
+Nas tabelas \@ref(tab:distrib-classe-treino) e \@ref(tab:distrib-classe-valid), listamos a proporção de imagens por classe no conjunto de treino e no de validação, respectivamente. Vemos que, no geral, essas distribuições são homogêneas.
+```{r distrib-classe-treino}
+# Distribuição das classses nos dados de treino
+kable( prop.table(table(train_df$label)),
+       caption = "Distribuição das classes nos dados de treino." )
+```
+
+```{r distrib-classe-valid}
+## Distribuição das classses nos dados de validação
+kable( prop.table(table(val_df$label)),
+       caption = "Distribuição das classes nos dados de validação." )
+```
+
+Assim, podemos seguir para uma inspeção visual do nosso conjunto de dados, a Figura \@ref(fig:exemplos-digitos) traz 6 exemplos de imagens para cada um dos dígitos que vamos trabalhar.
+```{r exemplos-digitos, fig.cap="Exemplos de imagens para cada dígito."}
+# plot_digit <- function(vec){
+#   image(matrix(as.numeric(vec), nrow=28, byrow=FALSE)[,28:1], axes=F,
+#         col=gray((255:0)/255))
+# }
+# 
+# # Exibindo 4 imagens aleatórias em 2 linhas e 2 colunas
+# par(mfrow=c(2,2), mar=c(.2,.4,3,.4))
+# for(i in sample(1:nrow(train_df), 4)){
+#   plot_digit(train_df[i,])
+#   title(train_df$label[i])
+# }
+
+digitos_i <- sapply(0:9, \(x) sample(which(y_train_all == x), 6))
+par(mfcol = c(6, 10), mar = c(.5, .1, .5, .1))
+for (i in digitos_i) {
+  im <- t(x_train_all[i, 28:1, ])
+  image(im, col = gray((255:0) / 255), axes = FALSE, useRaster = TRUE)
+}
+```
+
+Calculamos também os 784 pixels médios a partir do conjunto de treino e validação, e o resultado pode ser observado na figura \@ref(fig:digitos-medio). É possível notar que traços comuns de alguns digitos são destacados, indicando padrões.
+```{r digitos-medio, fig.cap="Digito médio obtido no conjunto de treino e validação."}
+par(mar=rep(0,4))
+matrix(apply(x_train_all_flatten, 2, mean), 28, 28, byrow = T)[28:1,] |>
+  t() |>
+  image(col=gray((255:0)/255), axes=F, useRaster=T)
+```
+
+De forma exploratória, calculamos as componentes principais do nosso banco "achatado", e a figura \@ref(fig:screeplot) facilita a visualização da variância explicada.
+
+```{r screeplot, fig.cap='Scree-Plot das componentes principais obtidas das imagens achatadas do cojunto de treino e validação.'}
+pca <- prcomp(x_train_all_flatten) #roda a PCA
+R2 <- pca$sdev^2 / sum(pca$sdev^2) #para ver a variancia explicada
+
+df_pca <- data.frame(
+  PC = 1:length(R2),
+  Variancia = R2,
+  Acumulada = cumsum(R2))
+
+ggplot(df_pca[1:180,], aes(x = PC, y = Variancia)) +
+  geom_line(color = "#4281b4") +
+  geom_point(color = "#4281b4") +
+  labs(
+    x = "Componente Principal",
+    y = "Proporção da variância explicada"
+  ) +
+  theme_bw()
+```
+
+A partir de 44 componentes, já era posível obter mais de 80\% de variância explicada, portato, na figura \@ref(fig:exemplos-digitos-pca) foi essa quantidade de componentes utilizada para reconstruir as mesmas imagens de exemplo utilizadas anteriormente.
+
+```{r exemplos-digitos-pca, fig.cap='Dígitos reconstruídos pós PCA.'}
+# ajuste do PCA com 44 componentes
+# predict(pca)[,1:44] é equivalente a pca$x[,1:44]
+pca_44 <- prcomp(x_train_all_flatten, rank.=44)   # ajustando modelo com 44 componentes
+pred <- pca_44$x[as.numeric(digitos_i),] %*% t(pca_44$rotation[,1:44])
+
+# Figura: reconstrução dos dados usando as componentes
+par(mfcol=c(6,10), mar=c(.5,.1,.5,.1))
+for (i in 1:60) {
+  matrix(pred[i,], 28, 28, byrow=T)[28:1,] |>
+    t() |>
+    image(col=gray((255:0)/255), axes=F, useRaster=T)
+}
+```
+
+# Modelos propostos {#sec-modelagem}
+
+<!-- Utilize somente os dados de treinamento, considerando a matriz X após transformações mencionadas na análise descritiva, se for o caso.-->
+
+<!-- Caso utilize validacao cruzada, use sempre a mesma divisao em todos os modelos, lembre de usar set.seed qdo necessário. -->
+
+<!-- Cite cada modelo proposto e como você chegou no modelo ajustado. Modelo aqui me refiro a um workflow (combinação de preprocessamento+modelo) -->
+
+<!-- Voce pode criar subseções ou apresentar mais sucintamente -->
+
+<!-- Obrigatoriamente, ao final, apresente uma tabela em que cada linha é um workflow com sua(s) métrica(s) de desempenho no treino/validaçao cruzada  -->
+
+<!-- Calcule as métricas de avaliação de desempenho do modelo nos dados de treinamento: matriz de confusão, acurácia, especificidade, sensibilidade, entre outras que julgar interessante/relevante ao seu problema específico. Quando apresentar qualquer métrica pela primeira vez, defina-a em detalhes-->
+
+<!-- Finalize mencionando qual workflow você escolheu para treinar o modelo final -->
+
+<!-- Sua escolha pode se basear em outros critérios além de melhor desempenho segundo uma métrica. Se o objetivo for interpretaçao, de repente escolher um modelo com desempenho similar que permite isso, etc.... -->
+
+Nós implementamos e comparamos $5$ técnicas de aprendizado de máquinas aplicadas à tarefa de classificação de imagens do conjunto MNIST. Os modelos propostos foram:
+
+1. Regressão Logística;
+2. Regressão Logística com PCA;
+3. Random Forest;
+4. Perceptron Multicamadas (MLP);
+5. Redes Neurais Convolucionais (CNN).
+
+Os modelos propostos foram ajustados utilizando o conjunto de treinamento.
+
+
+## Modelo 1: Modelo de regressão logística multinomial
+
+<!-- Cite cada modelo proposto e como você chegou no modelo ajustado. Modelo aqui me refiro a um workflow (combinação de preprocessamento+modelo) -->
+
+
+```{r, include=F}
+# carregando modelo
+load('models/Reg_Logis.RData')
+
+# ##receita
+# logr_rec <- recipe(label ~ ., data = train_all_dataframe)
+# 
+# ## especificações
+# logr_spec <- multinom_reg() %>%
+#   set_mode("classification") %>%
+#   set_engine("nnet", trace = FALSE, MaxNWts = 10000)
+# 
+# ## workflow
+# logr_wf <- workflow() %>%
+#   add_recipe(logr_rec) %>%
+#   add_model(logr_spec)
+# 
+# ## ajuste com os dados de treino
+# logr_fit <- fit(
+#   logr_wf,
+#   data = train_df)
+# 
+# ## avaliação do modelo no conjunto de validação
+# logr_pred_val <- predict(logr_fit, new_data = val_df) %>% bind_cols(val_df %>% select(label))
+# 
+# ## Checar métricas na validação
+# logr_aug_val <- augment(logr_fit, new_data = val_df)
+# logr_val_accuracy <- logr_aug_val %>% metrics(truth = label, estimate = .pred_class)
+# acuracia_logr <- logr_val_accuracy %>% filter(.metric == "accuracy") %>% pull(.estimate)
+```
+
+A  Regressão Logística Politômica é uma extensão da regressão logística binária para problemas com múltiplas classes, como o apresentado neste trabalho (classes 0 a 9). O modelo estima a probabilidade de pertencer a cada uma das classes possíveis. Todas as probabilidades somam 1. Trata-se de um modelo linear, simples e interpretável, frequentemente utilizado como baseline em problemas de classificação de múltiplas classes.
+
+Para o ajuste do modelo de Regressão Logística Politômica (ou Multinomial), foi construído um workflow no ambiente R utilizando o pacote tidymodels. O workflow combina duas etapas principais: o pré-processamento dos dados, definido por meio de uma `recipe`, e a especificação do modelo de aprendizado, definida por meio da função `multinom_reg()` do pacote parsnip.
+
+Na receita, definimos que nossa variável resposta é `label` e todas as outras 784 colunas são as variáveis preditoras. Em especificações, criamos o modelo de regressão logística multinomial com o objetivo de classificar as imagens. A engine `nnet` é um possível mecanismo que treina o modelo multinomial. O parâmetro `MaxNWts = 10000` foi configurado para permitir o uso de um número maior de pesos, devido à alta dimensionalidade das imagens (784 preditores).
+
+Com os dados de treinamento, ajustamos o modelo e avaliamos seu desempenho com os dados da validação. A acurácia obtida foi de `r round(acuracia_logr, 2)` nos dados de validação.
+
+```{r, include=F}
+# liberando memória
+rm(logr_fit)
+gc()
+```
+
+
+
+## Modelo 2: Regressão Logística com PCA
+
+<!-- Cite cada modelo proposto e como você chegou no modelo ajustado. Modelo aqui me refiro a um workflow (combinação de preprocessamento+modelo) -->
+
+
+```{r, include=F}
+# carregando modelo
+load('models/Reg_Logis_PCA.RData')
+
+# ##receita
+# pca_logr_rec <- recipe(label ~ ., data = train_all_dataframe) %>%
+#   step_pca(all_predictors(), num_comp = tune())
+# 
+# ## especificações
+# pca_logr_spec <- multinom_reg() %>%
+#   set_mode("classification") %>%
+#   set_engine("nnet", trace = FALSE, MaxNWts = 10000)
+# 
+# ## workflow
+# pca_logr_tune_wf <- workflow() %>%
+#   add_recipe(pca_logr_rec) %>%
+#   add_model(pca_logr_spec)
+# 
+# # hiperparâmetros
+# pca_logr_grid <- grid_regular(
+#   num_comp( range = c(1, 100) ),
+#   levels = 10)
+# 
+# ## ajustando modelos nos dados de treino e avaliando nos de validação
+# pca_logr_fit_grid <- tune_grid(
+#   pca_logr_tune_wf,
+#   train_df,
+#   grid = pca_logr_grid,
+#   resamples = val_split)
+# 
+# ## selecionando melhor modelo com base na acuracia
+# best_pca_logr <- select_best(pca_logr_fit_grid, metric = 'accuracy')
+# best_pca_logr_val_accuracy <- show_best(pca_logr_fit_grid,
+#                                         metric = 'accuracy', n = 1)$mean
+```
+
+A Regressão Logística com PCA é uma técnica que combina análise de redução de dimensionalidade com modelos lineares de classificação. Essa combinação é interessante quando o conjunto de dados apresenta muitas variáveis preditoras (dados de alta dimensionalidade), como é o caso do MNIST, em que cada observação (cada imagem) é repesentada por 784 variáveis (784 colunas). O PCA (Pricipal Component Analysis) transforma o conjunto de variáveis original em um novo conjunto de variáveis não correlacionadas entre si. As componentes são combinações lineares dos preditores originais e são ordenadas de tal forma que a primeira componente explica a maior parte da variância dos dados, a segunda componente explica a segunda maior parte da variância e assim por diante. Usando apenas as primeiras componentes (as que mais explicam a variabilidade dos dados), reduzimos a dimensão, ou seja, trabalhamos com menos variáveis preservando a maior parte da informação.
+
+Primeiramente, definimos a receita, indicando a nossa variável resposta `label` e as 784 variáveis preditoras. Acrescentamos um `step_pca()`, para aplicar PCA sobre todas as variáveis preditoras. Nele, indicamos que o número de componentes principais seria ajustado via tuning, ou seja, o modelo testará vários valores para a quantidade de componentes e escolherá o melhor. Em especificações, criamos o modelo de regressão logística multinomial com o objetivo de classificar as imagens. A engine usada também foi a `nnet` (para implementar a regressão logística multinomial), com parâmetro `MaxNWts = 10000` assim como no caso anterior. Com essas duas informações, estabelecemos o workflow para garantir que a análise de PCA fosse aplicada somente aos dados de treinamento.
+
+Definimos um grid de hiperparâmetros com 5 níveis, entre 1 e 80 Componentes Principais para serem testados. Esse valor de componentes principais é razável para início, para capturar a maior quantatidade de variação. A divisão em níveis ficou como indicado na tabela \@ref(tab:componentes):
+
+```{r componentes}
+data.frame(
+  level = 1:5,
+  `Número de Componentes` = c(1, 20, 40, 60, 80)
+) |>
+  kable(caption = 'Número de componentes por nível.')
+```
+
+Para cada valor de `num_comp` do nosso grid, treinamos o modelo no conjunto de treinamento aplicando o workflow para ajuste dos hiperparametros. Esses hiperparâmetros se referem, neste caso, ao número de componentes principais. Essa fase serve para testar várias componentes. A avaliação dos desempenhos foi feita no conjunto de validação, para nos auxiliar na escolha do modelo que funcionaria melhor. O melhor modelo é o de hiperparâmetro (num_comp) de maior acurácia.
+
+A \@ref(fig:numcomp) nos auxilia a visualizar as métricas calculadas durante a fase de tunning com os dados de validação. No nosso caso, o melhor modelo foi o modelo com hiperparâmetro de `r best_pca_logr$num_comp` componentes principais. Ele foi selecionado automaticamente com base na maior acurácia nos dados de validação, que foi de `r round(best_pca_logr_val_accuracy, 2)`.
+
+```{r numcomp, fig.cap='Acurácia sob diferentes números de componentes principais para modelo regressão logística.'}
+pca_logr_fit_grid |>
+  collect_metrics(type = 'wide') |>
+  ggplot(aes(x = num_comp, y = accuracy)) +
+  geom_point(color = "#4281b4") +
+  geom_line(color = "#4281b4") +
+  theme_bw()
+```
+
+Vemos que a acurácia vai subindo até certo ponto com o aumento do número de componentes principais, chega a um pico e, depois, cai com o aumento das mesmas. Isso pode sugerir captação de ruído, informações inúteis no modelo ao incluir muitas componentes principais no modelo.
+
+```{r, include=F}
+# liberando memória
+rm(pca_logr_rec, pca_logr_tune_wf, tunning_plot_pca_logr)
+gc()
+```
+
+
+
+## Modelo 3: Random Forest
+
+<!-- Cite cada modelo proposto e como você chegou no modelo ajustado. Modelo aqui me refiro a um workflow (combinação de preprocessamento+modelo) -->
+```{r, include = FALSE}
+# carregando modelo
+load('models/RF.RData')
+
+# ## receita
+# rf_rec <- recipe(label ~ ., data = train_all_dataframe )
+# 
+# ## especificações
+# rf_tune_spec <- rand_forest(
+#   mtry = tune(),
+#   trees = tune(),
+#   min_n = tune()) %>%
+#   set_mode('classification') %>%
+#   set_engine('ranger', importance = 'impurity')
+# 
+# ## workflow
+# rf_tune_wf <- workflow() %>%
+#   add_recipe(rf_rec) %>%
+#   add_model(rf_tune_spec)
+# 
+# ## definindo grid
+# rf_grid <- grid_regular(  # espécie de expand.grid
+#   mtry( range = c(2, round( sqrt(ncol(train_all_dataframe)) )) ),
+#   trees(range = c(100, 500)),
+#   min_n(range = c(2, 20)),
+#   levels = 3)
+# 
+# # Paralelização opcional
+# library(doParallel)
+# cl <- makeCluster(parallel::detectCores() - 1)
+# cl <- makeCluster(6)
+# registerDoParallel(cl)
+# 
+# ## ajustando modelos nos dados de treino e avaliando nos dados de validação
+# rf_fit_grid <- tune_grid(
+#   rf_tune_wf,
+#   resamples = val_split,
+#   grid = rf_grid)
+# 
+# stopCluster(cl)
+# 
+# ## selecionando melhor modelo com base no rmse
+# best_rf <- select_best(rf_fit_grid, metric = 'accuracy')
+# best_rf_val_accuracy <- show_best(rf_fit_grid, metric = "accuracy", n = 1)$mean
+```
+Random Forest é um modelo formado por várias árvores de decisão. Ao invés de treinar uma única árvore, o modelo treina várias árvores (geralmente centenas). Cada árvore faz uma previsão e a floresta decide por maioria para classificação. Este método considera gerar amostras bootstrap dos dados de treinamento e ajustar árvores, as quais têm acesso apenas à uma parcela 𝑚 dos preditores 𝑝, usualmente numa tentativa de torná-las independentes. Depois de treinadas, as árvores classificam. A classe mais frequente é a resposta para a observação.
+
+Assim como nos casos anteriores, iniciamos pela definição da receita. Nela, estabelecemos a variável resposta `label` e as preditoras. Nas especificações, definimos o uso do random forest e os hiperparâmetros `mtry` (número de variáveis utilizadas em cada árvore (para reduzir a depedência)), `trees` (número de árvores utilizadas) e `min_n` (número mínimo de observações em cada nó/terminal/folha (em tese, diferente de 1 para evitar que a predição seja a própria observação)). Esses 3 hiperparâmetros foram definidos como tune(), isto é, parâmetros que serão otimizados. No que se refere à engine, `ranger` é a de escolha para árvores aleatórias e `importance = 'impurity'` se refere à importancia das variáveis para avaliarmos quais preditores são mais relevantes. Com isto estabelecido, definimos o workflow.
+
+Um grid de hiperparâmetros também foi definido, com `mtry` variando entre 2 e sqrt(ncol), `trees` variando de 100 a 500 e `min_n` variando de 2 a 20. A ideia é testar várias combinações para descobrir quais valores fornecem o melhor desempenho.
+
+Também definimos o `levels = 3`, ou seja, cada parâmetro assumindo 3 valores, totalizando 3x3x3 = 27 combinações de modelos testados. A paralelização foi usada com 5 núcleos de processamento para rodar as tarefas em paralelo, porque random forest com tunning é um processo pesado. Feito isso, ajustamos os modelos.
+
+Cada combinação de modelos foi treinada e validada com os dados da validação. Para cada combinação, calculamos métricas de acurácia e selecionamos o conjunto de hiperparâmetros que retornou a melhor delas. A \@ref(fig:fig-hiperparam) abaixo mostra as combinaçòes dos hiperparâmetros e a acurácia dos respectivos modelos.
+
+```{r fig-hiperparam, fig.cap='Acurácia ob diferentes hiperparâmetros para modelo random forest.'}
+# plot de tunning
+rf_fit_grid |>
+  collect_metrics(type = 'wide') |>
+  ggplot(aes(x = mtry, y = accuracy, col = as.factor(trees))) +
+  geom_point() +
+  geom_line() +
+  facet_grid(~ min_n, labeller = labeller(min_n = \(x) paste('min_n:', x))) +
+  labs(col='trees')+
+  theme_bw()+
+  theme(
+    strip.text = element_text(face = "bold", size = 12),
+    strip.background = element_rect(fill = "white", color = "black"))
+```
+
+Os melhores hiperparâmetros foram `mtry = `r best_rf$mtry``, `trees = `r best_rf$trees`` e `min_n = `r best_rf$min_n``, os quais produziram uma acurácia de `r round(best_rf_val_accuracy, 2)`.
+
+
+## Modelo 4: Perceptron Multicamadas (MLP)
+
+<!-- Cite cada modelo proposto e como você chegou no modelo ajustado. Modelo aqui me refiro a um workflow (combinação de preprocessamento+modelo) -->
+```{r, include = FALSE}
+## organizando o treino e validação lá do inicio:
+x_train_flatten <- x_train_all_flatten[train_idx,] #indices das imagens de treino e extraindo as preditoras (formato 784)
+y_train_one_hot <- y_train_all_one_hot[train_idx,] #indices das imagens de treino e extraindo as labels das imagens (exemplo: o 3 é 0001000000)
+
+x_validation_flatten <- x_train_all_flatten[val_idx,] # mesmo coisa para validação
+y_validation_one_hot <- y_train_all_one_hot[val_idx,]
+
+## configurando rede multicamada -MLP
+model_mlp <- keras_model_sequential()
+model_mlp %>%
+  layer_dense(units = 256, activation = "relu", input_shape = c(784)) %>% #primeira hidden layer 256 neurons, funcao ativacao relu
+  layer_dropout(rate = 0.4) %>% #regularização
+  layer_dense(units = 128, activation = "relu") %>% #segunda hidden layer 128 neurons, relu
+  layer_dropout(rate = 0.3) %>% #regularização
+  layer_dense(units = 64, activation = "relu") %>% #terceira hidden layer 64 neurons, relu
+  layer_dropout(rate = 0.3) %>% #regularização
+  layer_dense(units = 128, activation = "relu") %>% #quarta hidden layer 128 neurons, funcao ativacao relu
+  layer_dropout(rate = 0.3) %>% #regularização
+  layer_dense(units = 10, activation = "softmax") #layer de saída
+
+## fitando rede multicamada
+callback_best_mlp <- callback_model_checkpoint(
+  filepath = "models/best_model_mlp.keras",
+  monitor = "val_accuracy",
+  save_best_only = TRUE,
+  mode = "max",
+  verbose = 1)
+
+model_mlp %>% compile(loss = "categorical_crossentropy", #definindo func de perda, otimizador, rastreamos a acurácia ao longo das epocas
+                    optimizer = optimizer_rmsprop(),
+                    metrics = c("accuracy"))
+
+# Treinando e usando validação
+history_mlp <- model_mlp %>%
+  fit(x_train_flatten, y_train_one_hot, epochs = 30, batch_size = 128, #dados, quantidade de epocas e tamanho do batch
+      validation_data = list(x_validation_flatten, y_validation_one_hot),
+      callbacks = callback_best_mlp) #dados de validação para acompanhar métricas
+
+mlp_val_accuracy <- max(history_mlp$metrics$val_accuracy) # pega a melhor acurácia que o modelo atingiu nos dados de validacao
+
+model_mlp <- load_model("models/best_model_mlp.keras") #modelo que teve melhor acurácia
+
+## plot do histórico mlp
+df_hist_mlp <- as.data.frame(history_mlp)
+df_hist_mlp <- df_hist_mlp %>% mutate( metric = ifelse(metric == "loss", "perda", "acurácia"),
+                              data = ifelse(data == "training", "treino", "validação") )
+
+plot_hist_mlp <- ggplot(df_hist_mlp,
+       aes(x = epoch, y = value, color = data)) +
+  geom_line(size = 1) +
+  geom_point(size = 2) +
+  facet_wrap(~metric, scales = "free_y", ncol = 1) +
+  scale_color_manual(values = c("treino" = "#4281b4", "validação" = "#62b36e")) +
+  theme_bw() +
+  labs(x = "Época", y = NULL, color = NULL) +
+  theme(
+    legend.position = "bottom",
+    strip.text = element_text(face = "bold", size = 12),
+    strip.background = element_rect(fill = "white", color = "black"), # <- muda fundo do facet
+    panel.grid.minor = element_blank()
+  )
+```
+
+Este é uma rede neural artificial composta por uma camada de entrada (ou seja, uma camada que recebe os dados, no nosso caso os 784 pixels), uma ou mais camadas ocultas que aprenderão as classes de interesse e uma camada de saída (ou seja, uma última camada que produz as probabilidades para cada classe 0-9). O MPL nada mais é do que um modelo *paramétrico não-linear* capaz de aprender tanto classes que queremos representar, quanto funções complexas para formar padrões.
+
+ No caso dos modelos lineares convencionais que estamos acostumados, existe a suposição de linearidade que é uma suposição muito forte: o modelo linear assume que cada característica  contribui de forma constante para o resultado (por exemplo, mexer em um pixel ou qualquer outro atributo sempre aumenta ou diminuiu a probabilidade da classe). A adição da não linearidade introduz maior liberdade ao modelo, porém vem acompanhada de maior variância e números de parâmetros. <!--Quando falamos de imagens, como os dados MNIST, o significado de um pixel depende do contexto dos pixels ao redor dele: um pixel claro pode ser parte de um "3" mas também pode ser o fundo; um pixel escuro pode ser uma borda da imagem mas só se estiver perto de outros pixels escuros; trocar todos os pixels que são brancos pela cor preta vai mudar completamente os pixels, mas não mudará o dígito. Logo, a relação entre pixels e classes é não-linear e a regressão logística não consegue capturar essas relações complexas. -->
+
+Iniciamos a construção do modelo com a camada de entrada (input_shape = c(784)) e uma primeira camada oculta (layer_dense(units = 256, activation = "relu")). Essa camada oculta possui 256 neurônios e o "ReLU" é a função de ativação que permite aprender relações não-lineares. Cada camada oculta e o `units` usado podem ser encarados como hiperparâmetros. Geralmente, uma quantidade de neurônios de 256 é razoável e a função de ativação "ReLU" é frequentemente utilizada.
+
+Um neurônio é simplesmente um nó que executa uma operação: neurônio $= \sigma (b + Wx)$ em que $x =$ entradas, $W=$pesos (ou coeficientes), $b =$ intercepto e $\sigma =$ elemento de ativação de função não-linear. Em outras palavras, um neurônio recebe entradas, multiplica as entradas por pesos, soma um intercepto, aplica uma ativação e gera uma saída. A função de ativação "ReLU" é uma transformação aplicada dentro de cada neurônio. Sem ela, a rede continuaria sendo linear.
+
+Adicionalmente, colocamos o comando `layer_dropout(rate = 0.4)` para evitar overfitting. Isso faz com que a rede que estamos treinando dependa menos de neurônios específicos (evita decorar padrões). Na prática, colocamos zeramos alguns neurônios aleatóriamente. Isso é feito com uma probabilidade 𝑝 de ser zero (o `rate`). Se um neurônio é desligado, a saída vira 0 e não vai contribuir para a acamada seguinte.
+
+A segunda camada oculta (layer_dense(units = 128, activation = "relu")) considerou 128 neurônios, metade dos neurônios da camada anterior. Em seguida, aplicamos mais um dropout (layer_dropout(rate = 0.3)).
+
+As duas próximas camadas ocultas apresentarm $64$ e $128$ neurônios e mantivemos o mesmo valor em dropout. Por fim, a camada de saída (layer_dense(units = 10, activation = "softmax")) foi feita com 10 neurônios (compatível com as 10 classes de dígitos) e com a função de ativação "softmax", que produz as probabilidades de ser cada classe.
+
+Criamos um código de callback do tipo Model Checkpoint que verifica, ao final de cada época, se a acurácia melhorou. Quando melhora, ela salva o modelo no filepath. Assim, conseguimos salvar automaticamente o melhor modelo durante o treinamento com base no valor de acurácia.
+
+Compilamos o modelo para os dados de treino, especificando a função perda, o otimizador e a métrica de interesse. Treinamos o modelo, ajustando os pesos usando otimização. O treinamento foi definido com 30 épocas, ou seja, a rede passou 30 vezes pelo conjunto de treino. Para cada época, o modelo atualizou os pesos e calculou a loss (perda) no treino e a acurácia no treino. Finalizando a época, o modelo avaliou a loss e acurácia nos dados de validaçAo. Nesse processo, também definimos um `batch_size = 128`, para dividir os dados em blocos de 128 imagens (e não treinar de uma vez só) nas épocas. Os resultados se encontram na \@ref(fig:mlp) abaixo:
+
+```{r mlp, fig.cap="Acurácia e perda nos dados de treino e validação."}
+plot_hist_mlp
+```
+
+A melhor acurácia obtida com os dados de validação foi de `r mlp_val_accuracy`.
+
+```{r, include=F}
+# liberando memória
+rm(pca, pca_44, rf_rec, rf_tune_wf)
+gc()
+```
+
+
+## Modelo 5: Redes Neurais Convolucionais (CNN)
+<!-- Cite cada modelo proposto e como você chegou no modelo ajustado. Modelo aqui me refiro a um workflow (combinação de preprocessamento+modelo) -->
+
+
+```{r, include = FALSE}
+## treino e teste
+x_train_all <- array_reshape(x_train_all, c(nrow(x_train_all), 28, 28, 1))
+x_test <- array_reshape(x_test, c(nrow(x_test), 28, 28, 1))
+
+## separação treino em treino e validacao
+x_train <- x_train_all[train_idx, , , ,drop = FALSE]#drop false impede de retirar a ultima dimensão de canal (cinza)
+x_validation <- x_train_all[val_idx, , , ,drop = FALSE]
+
+y_train <- y_train_all[train_idx]
+
+## configura rede neural convolucional
+model_cnn <- keras_model_sequential() %>%
+  layer_conv_2d(filters = 32, kernel_size = c(3, 3), #criando 32 filtros de convolução, a partir de matrizes de convolução 3x3
+                padding = "same", activation = "relu", # fazendo padding = same (criando borda) pra não mudar dimensão da imagem
+                input_shape = c(28, 28, 1)) %>%
+  layer_max_pooling_2d(pool_size = c(2, 2)) %>% #pooling reduz a dimensão da imagem, cortando a imagem em blocos 2x2 (nesse caso) e pegando o pixel maximo
+  layer_conv_2d(filters = 64, kernel_size = c(3, 3), #criando 64 filtros a partir dos 32 anteriores, com matriz de convolucao 3x3
+                padding = "same", activation = "relu") %>%# padding = same dnv
+  layer_max_pooling_2d(pool_size = c(2, 2)) %>% #pooling 2x2 dnv
+  layer_conv_2d(filters = 128, kernel_size = c(3, 3), #outra convolucao
+                padding = "same", activation = "relu") %>%
+  layer_max_pooling_2d(pool_size = c(2, 2)) %>% #diminui dimensão com pooling dnv
+  layer_conv_2d(filters = 256, kernel_size = c(3, 3), # mais convolução
+                padding = "same", activation = "relu") %>%
+  layer_flatten() %>% #transformando os resultados em um único vetor
+  layer_dropout(rate = 0.5) %>% #regularização apagando pesos(coeficientes) da camada flatten
+  layer_dense(units = 256, activation = "relu") %>%
+  layer_dropout(rate = 0.4) %>%
+  layer_dense(units = 128, activation = "relu") %>%
+  layer_dropout(rate = 0.3) %>%
+  layer_dense(units = 64, activation = "relu") %>%
+  layer_dropout(rate = 0.3) %>%
+  layer_dense(units = 128, activation = "relu") %>%
+  layer_dropout(rate = 0.3) %>%
+  layer_dense(units = 10, activation = "softmax")
+
+## fitando CNN
+model_cnn %>% compile(loss = "categorical_crossentropy", #mesma loss para classificação
+                  optimizer = optimizer_rmsprop(), metrics = c("accuracy")) #rastreando a métrica acurácia ao longo das épocas
+
+callback_best_cnn <- callback_model_checkpoint(
+  filepath = "models/best_model_cnn.keras", #filepath = "models/best_model_cnn.hdf5"
+  monitor = "val_accuracy",
+  save_best_only = TRUE,
+  mode = "max",
+  verbose = 1
+) #filepath = "models/best_model_cnn.hdf5"
+
+# treinando e avaliando com validação:
+history_cnn <- model_cnn %>% fit(x_train, y_train_one_hot, epochs = 30,
+                         batch_size = 128, validation_data = list(x_validation, y_validation_one_hot),
+                         callbacks = callback_best_cnn)
+
+cnn_val_accuracy <- max(history_cnn$metrics$val_accuracy)
+
+
+## plot do histórico
+df_hist_cnn <- as.data.frame(history_cnn)
+df_hist_cnn <- df_hist_cnn %>% mutate(
+  metric = ifelse(metric == "loss", "perda", "acurácia"),
+  data = ifelse(data == "training", "treino","validação")
+)
+
+plot_hist_cnn <- ggplot(df_hist_cnn,
+                        aes(x = epoch, y = value, color = data)) +
+  geom_line(size = 1) +
+  geom_point(size = 2) +
+  facet_wrap(~metric, scales = "free_y", ncol = 1) +
+  scale_color_manual(values = c("treino" = "#4281b4", "validação" = "#62b36e")) +
+  theme_bw() +
+  labs(x = "Época", y = NULL, color = NULL) +
+  theme(
+    legend.position = "bottom",
+    strip.text = element_text(face = "bold", size = 12),
+    strip.background = element_rect(fill = "white", color = "black"), # <- muda fundo do facet
+    panel.grid.minor = element_blank())
+
+
+#matriz confusao e acuracia no treino:
+pred_train_probs <- model_cnn %>% predict(x_train) # previsões na validação
+pred_train_classes <- apply(pred_train_probs, 1, which.max) - 1 # classe prevista (máxima probabilidade)
+
+cnn_train_accurracy <- mean(pred_train_classes == y_train)
+
+results_train <- tibble(
+  truth = factor(y_train),
+  prediction = factor(pred_train_classes))
+
+
+confusion_matrix_train <- as_tibble(
+  as.data.frame(conf_mat(results_train, truth = truth, estimate = prediction)$table))
+
+
+cm_train <- ggplot(confusion_matrix_train,
+                   aes(x = Prediction, y = Truth, fill = Freq)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = Freq), color = "black", size = 3) +
+  scale_fill_gradient(low = "#f0f0f0", high = "#4281b4") +
+  scale_y_discrete(limits = rev(levels(confusion_matrix_train$Prediction))) +
+  coord_equal() +
+  labs(
+    x = "Classe Prevista",
+    y = "Classe Verdadeira",
+    fill = "Contagem"
+  ) +
+  theme_minimal()
+```
+
+Redes Neurais Convolucionais (CNN) é um tipo de rede neural criada especialmente para se trabalhar com imagens. Ela é útil para detectar padrões visuais. No nosso exemplo de MNIST, essa rede seria muito útil para detectar o contorno dos dígitos e diferenciar um dígito do outro, por exemplo.
+
+Da mesma forma que o MLP, a rede identifica padrões básicos e, camada após camada, aprende padrões mais complexos (detalhes). No entando, enquanto no MLP precisamos da transformacao da imagem em um vetor (achatamento), no CNN não: ele mantém a estrutura 2D da imagem. Isso é bom porque quando transformamos uma imagem 28x28 em um vetor de 784 posições, jogamos fora a informação de que pixels próximos têm relação entre si. O MLP, portanto, não percebe essa conexão porque ele trata cada entrada isoladamente. Em outras palavras, o MLP não aproveita a estrutura espacial das imagens. A rede CNN já é mais eficiente e acertiva em visão computacional. Enquanto o MLP liga cada pixel a cada neurônio, a CNN usa filtros pequenos que percorrem a imagem repetidamente, destacando diferentes características da imagem.
+
+Iniciamos ajustando o formato das imagens. A CNN precisa que as imagens tenham o formato "altura, largura, canais". As imagens do MNIST possuem 28 x28 x 1 (1 canal, pois é imagem preto e branco). Como já tínhamos separado o conjunto de imagens de treino e validação, construímos a arquitetura da rede neural. O modelo é sequencial e na primeira camada, colocamos 32 filtros de convolução, em que cada filtro é 3x3. Colocamos também a função de ativação não-linear "Relu". A segunda convolução apresenta 64 filtros, ou seja, a CNN vai ficando mais  "profunda". A terceira e a quarta convoluções apresentam 128 e 256 filtros. Adicionamos o dropout (para evitar overfitting) e camadas densas, que nada mais são do que a mesma arquitetura de rede MLP apresentadas anteriormente. Essas camadas aprendem combinações mais abstratas das "features" detectadas pelas convoluções. A camada final recebeu  10 "units", referentes às 10 classes de dígitos, e a função de ativação "softamax"para produzir as probabilidade de ser cada dígito.
+
+A compilação recebeu a loss, um otimizador e a métrica de interesse (acurácia) e criamos o callback para salvar o modelo somente quando a acurácia de validação melhorasse.Isso significa que esse comando só guarda o melhor modelo. Com tudo isso pronto, treinamos o modelo com 30 épocas, usando batch (lotes) de 128 amostras.
+
+Os resultados da acurácia e da funçào perda estão dispostos na Tabela \@ref(fig:cnn). A maior acurácia foi de `r round(cnn_val_accuracy, 3)`.
+
+
+```{r cnn, fig.cap="Acurácia e perda nos dados de treino e validação."}
+plot_hist_cnn
+```
+
+# Comparando os modelos propostos
+
+A tabela \@ref(tab:performance) traz a performance superior das abordagens de redes neurais. O modelo *CNN* alcançou acurácia próximo de 1, indicando que foi capaz de aprender a regra de classificar dígitos com altíssima precisão. Desta forma, escolhemos o modelo CNN para ser nosso modelo final.
+
+```{r performance}
+# COMPARACAO DE MODELOS ----------------
+#tabela de comparação de modelos
+tabela_comparacao <- data.frame(
+  Modelo = c("Regressão Logística",
+             "PCA + Regressão logística",
+             "Floresta Aleatória",
+             "MLP",
+             "CNN"),
+  `Acurácia de Validação` = c(logr_val_accuracy$.estimate[[1]],
+                              best_pca_logr_val_accuracy,
+                              best_rf_val_accuracy,
+                              mlp_val_accuracy,
+                              cnn_val_accuracy))
+tabela_comparacao %>% kable(
+  digits = 4,
+  col.names = c("Modelo", "Acurácia na validação"),
+    caption = "Comparação de Performances dos Melhores Modelos de Cada Workflow.",
+    booktabs = TRUE) %>%
+  kable_styling(full_width = FALSE)
+```
+
+
+# Modelo Final {#sec-final}
+
+<!-- O workflow final deverá ser treinado utilizando o dado de treinamento. Calcule a métrica de desempenho modelo final nos dados de treino.  -->
+
+<!-- Apresente o modelo final brevemente. Caso tenha como interpretar, interprete alguns parâmetros relevantes -->
+
+<!-- Calcule a métrica de desempenho deste modelo final nos dados treino e nos dados de teste. -->
+
+<!-- Caso Regressao: Apresente, lado a lado, o gráfico de predito x observado para treino e para teste, mantenha os eixos x e y com mesmo range nos dois gráficos. Inclua uma reta coef=1 para auxiliar na avaliaçao-->
+
+<!-- Caso Classificacao: Apresente, matriz de confusao para o treino e outra para o teste, com as respectivas medidas de desempenho-->
+
+<!-- Escreva um trecho nessa parte, descrevendo esse modelo para uma pessoa "leiga". Acrescente gráficos para auxiliar no entendimento da solução proposta.-->
+
+<!-- Discuta os resultados do modelo tendo em vista os objetivos propostos. Relevancia/utilidade do modelo no contexto do problema -->
+O nosso modelo final é o modelo CNN. Esse modelo ficou composto por 4 blocos convolucionais (conv2D) seguidos por camadas densas totalemente conectadas. Essa rede utilizou camadas de dropout após o flattening e após cada camada densa para reduzir overfitting. A última camada (a camada de saída) ficou com 10 neurônios, representando as 10 classes de dígitos do nosso problema.
+
+No total, nosso modelo apresentou aproximadamente 2 milhões de parâmetros, metade dos parâmetros pertencentes às camadas convolucionais e metade às densas e estados internos do otimizador. O fato de não haver parâmetros "não treináveis" indica que todas as camadas são ajustadas no treinamento.
+
+
+```{r include=FALSE}
+##predição no teste
+# model_cnn <- load_model_hdf5("models/best_model_cnn.hdf5") #modelo que teve melhor acurácia
+model_cnn <- load_model("models/best_model_cnn.keras") #modelo que teve melhor acurácia
+
+## acurácia no teste:
+# Predição
+pred_probs <- model_cnn %>% predict(x_test)
+# Converte probabilidade em classe
+predicted_classes <- max.col(pred_probs) - 1
+# Acurácia
+cnn_test_accurracy <- mean(predicted_classes == y_test)
+
+## matriz de confusão no teste
+results <- tibble(
+  truth = factor(y_test),
+  prediction = factor(predicted_classes))
+
+confusion_matrix <- as_tibble(as.data.frame( conf_mat(results, truth = truth, estimate = prediction)$table ))
+
+# confusion_matrix
+cm <- ggplot(confusion_matrix, aes(x = Prediction, y = Truth, fill = Freq)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = Freq), color = "black", size = 3) +
+  scale_fill_gradient(low = "#f0f0f0", high = "#4281b4") +
+  scale_y_discrete(limits = rev(levels(confusion_matrix$Prediction))) +
+  coord_equal() +
+  labs(
+    x = "Classe Prevista",
+    y = "Classe Verdadeira",
+    fill = "Contagem"
+  ) +
+  theme_minimal()
+
+
+#tabela de resultado da cnn no teste
+tabela_cnn_teste <- data.frame( Modelo = c("CNN"), `Acurácia de Teste` = c(cnn_test_accurracy) )
+```
+
+A acurácia do modelo, nos dados de treino, foi de `r cnn_train_accurracy`. O nosso modelo foi, então, aplicado aos dados de teste. Nos dados de teste, a acurácia do modelo foi de `r cnn_test_accurracy`.
+
+As matrizes de confusão dos dados de treino e teste são apresentadas na Figura \@ref(fig:confusao-treino) e Figura \@ref(fig:confusao-teste), respectivamente.
+
+```{r confusao-treino, fig.cap='Matriz de confusão do modelo final nos dados de treino.'}
+cm_train
+```
+
+```{r confusao-teste, fig.cap='Matriz de confusão do modelo final nos dados de teste.'}
+cm
+```
+
+A matriz de confusão mostra os erros do modelo estratificando pela classe, ajudando a visualizar quais classes o modelo performa melhor e onde há ainda confusão. Já a acurácia, representa a porcentagem total de acertos, uma métrica geral de performance que deve ser analisada com cuidado quando em datasets desbalanceados. Combinando essas duas informações, vemos que nos dois conjuntos avaliados (treino e teste), a performance foi muito alta, indicando que o modelo de fato a aprendeu os padrões presentes nos dados para a classificar corretamente os dígitos, sem sinais muito fortes de sobreajustes.
+
+
+# Conclusão {#sec-conclusao}
+
+Concluímos que todos os modelos foram bons, porém o modelo CNN foi o melhor. Ele é o modelo mais adequado para o problema proposto, que se trata de classificação de imagens. No contexto da OBMEP, por exemplo, uma tarefa de identificar letras ou dígitos em um cartão de resposta, que pode ser difícil e demorada, pode ser automatizada com modelos como o nosso. O uso de redes neurais permite analisar milhares de casos rapidamente, reduzindo erros humanos na identificaçào de dígitos.
+
+# Bibliografia
+
+<!-- não coloque nada aqui, será feito automaticamente se vc usar .bib e @ para citar referencias no texto, conforme ilustrado no template de exemplo-->
+
+<!-- para construir o .bib, use o cite https://www.doi2bib.org/, caso seja uma referência com DOI -->
+
+<!-- ao utilizar cada método, cite o autor e também referencie o pacote utilizado, no R, pegue o .bib usando citation("nomedopacote") -->
+
